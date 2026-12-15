@@ -78,21 +78,18 @@ public class RoomsController(Db db, TimeProvider time, ILogger<RoomsController> 
     }
 
     // An unresolvable office zone must not fail the room list: fall back to a UTC week.
+    // TryFindSystemTimeZoneById covers unknown ids and, on Linux, ids naming a tzdata
+    // directory (e.g. "Europe"), where FindSystemTimeZoneById throws SecurityException.
     private TimeZoneInfo OfficeZone(int officeId, string zoneId)
     {
-        try
-        {
-            return TimeZoneInfo.FindSystemTimeZoneById(zoneId);
-        }
-        catch (Exception e) when (e is TimeZoneNotFoundException or InvalidTimeZoneException)
-        {
-            logger.LogWarning(
-                "Office {OfficeId} has invalid time zone {TimeZone}; weekly booking count uses a UTC week",
-                officeId,
-                zoneId
-            );
-            return TimeZoneInfo.Utc;
-        }
+        if (TimeZoneInfo.TryFindSystemTimeZoneById(zoneId, out var zone))
+            return zone;
+        logger.LogWarning(
+            "Office {OfficeId} has invalid time zone {TimeZone}; weekly booking count uses a UTC week",
+            officeId,
+            zoneId
+        );
+        return TimeZoneInfo.Utc;
     }
 
     [HttpGet("{id:int}/availability")]

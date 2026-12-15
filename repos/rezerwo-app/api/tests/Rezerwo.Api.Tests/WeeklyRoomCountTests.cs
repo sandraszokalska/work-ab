@@ -108,8 +108,13 @@ public sealed class WeeklyRoomCountTests
         Assert.That(lisbonRolled[Douro], Is.EqualTo(0));
     }
 
-    [Test]
-    public async Task Office_with_invalid_time_zone_falls_back_to_utc_week_without_failing_the_list()
+    [TestCase("Not/AZone")]
+    [TestCase("Europe")] // tzdata directory on Linux: SecurityException, not TimeZoneNotFound
+    [TestCase("Etc")]
+    [TestCase("")]
+    public async Task Office_with_invalid_time_zone_falls_back_to_utc_week_without_failing_the_list(
+        string zone
+    )
     {
         const int Broken = 10;
         using var app = await StartAsync(Wednesday);
@@ -117,9 +122,10 @@ public sealed class WeeklyRoomCountTests
         {
             await c.ExecuteAsync(
                 "INSERT INTO offices(id,code,name,time_zone,opens_at,closes_at) "
-                    + "VALUES(3,'BAD','Broken','Not/AZone','08:00','20:00');"
+                    + "VALUES(3,'BAD','Broken',@zone,'08:00','20:00');"
                     + "INSERT INTO rooms(id,office_id,name,capacity,hourly_rate_minor,equipment,is_active) "
-                    + "VALUES(10,3,'Nowhere',4,4000,'[]',1)"
+                    + "VALUES(10,3,'Nowhere',4,4000,'[]',1)",
+                new { zone }
             );
             // UTC week: 2026-11-23T06:00Z .. 2026-11-30T06:00Z (Warsaw would be 05:00Z .. 05:00Z).
             await Insert(c, Broken, "2026-11-23T05:00:00Z", "confirmed"); // Warsaw yes, UTC no
