@@ -109,6 +109,52 @@ public sealed class WeeklyRoomCountTests
     }
 
     [Test]
+    public async Task Office_with_invalid_time_zone_falls_back_to_utc_week_without_failing_the_list()
+    {
+        const int Broken = 10;
+        using var app = await StartAsync(Wednesday);
+        await using (var c = app.Services.GetRequiredService<Db>().Open())
+        {
+            await c.ExecuteAsync(
+                "INSERT INTO offices(id,code,name,time_zone,opens_at,closes_at) "
+                    + "VALUES(3,'BAD','Broken','Not/AZone','08:00','20:00');"
+                    + "INSERT INTO rooms(id,office_id,name,capacity,hourly_rate_minor,equipment,is_active) "
+                    + "VALUES(10,3,'Nowhere',4,4000,'[]',1)"
+            );
+            // UTC week: 2026-11-23T06:00Z .. 2026-11-30T06:00Z (Warsaw would be 05:00Z .. 05:00Z).
+            await Insert(c, Broken, "2026-11-23T05:00:00Z", "confirmed"); // Warsaw yes, UTC no
+            await Insert(c, Broken, "2026-11-26T10:00:00Z", "confirmed"); // both
+            await Insert(c, Broken, "2026-11-30T05:30:00Z", "confirmed"); // Warsaw no, UTC yes
+            await Insert(c, Broken, "2026-11-30T05:45:00Z", "confirmed"); // Warsaw no, UTC yes
+            await Insert(c, Broken, "2026-11-30T06:00:00Z", "confirmed"); // UTC end boundary, no
+            await Insert(c, Broken, "2026-11-27T10:00:00Z", "cancelled");
+        }
+        using var client = Client(app);
+
+        using var response = await client.GetAsync("/rooms");
+        Assert.That((int)response.StatusCode, Is.EqualTo(200));
+        var counts = await Counts(client, "/rooms");
+
+        Assert.That(
+            counts,
+            Is.EquivalentTo(
+                new Dictionary<int, int>
+                {
+                    [Wisla] = 2,
+                    [Odra] = 0,
+                    [Warta] = 1,
+                    [Narew] = 0,
+                    [Pilica] = 0,
+                    [Tejo] = 1,
+                    [Douro] = 1,
+                    [Sado] = 0,
+                    [Broken] = 3,
+                }
+            )
+        );
+    }
+
+    [Test]
     public async Task Only_rooms_list_exposes_weekly_booking_count()
     {
         using var app = await StartAsync(Wednesday);

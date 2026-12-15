@@ -8,7 +8,8 @@ using Rezerwo.Finance.Weeks;
 namespace Rezerwo.Api.Rooms;
 
 [ApiController, Route("rooms")]
-public class RoomsController(Db db, TimeProvider time) : ControllerBase
+public class RoomsController(Db db, TimeProvider time, ILogger<RoomsController> logger)
+    : ControllerBase
 {
     [HttpGet]
     public async Task<IEnumerable<Room>> List(
@@ -58,10 +59,7 @@ public class RoomsController(Db db, TimeProvider time) : ControllerBase
         var counts = new Dictionary<int, int>();
         foreach (var office in offices)
         {
-            var (start, end) = FinanceWeekWindow.ForOffice(
-                now,
-                TimeZoneInfo.FindSystemTimeZoneById(office.TimeZone)
-            );
+            var (start, end) = FinanceWeekWindow.ForOffice(now, OfficeZone(office.OfficeId, office.TimeZone));
             var officeCounts = await c.QueryAsync<(int room_id, int n)>(
                 "SELECT b.room_id,COUNT(*) FROM bookings b JOIN rooms r ON r.id=b.room_id "
                     + "WHERE r.office_id=@office AND b.status='confirmed' "
@@ -77,6 +75,24 @@ public class RoomsController(Db db, TimeProvider time) : ControllerBase
                 counts[roomId] = n;
         }
         return counts;
+    }
+
+    // An unresolvable office zone must not fail the room list: fall back to a UTC week.
+    private TimeZoneInfo OfficeZone(int officeId, string zoneId)
+    {
+        try
+        {
+            return TimeZoneInfo.FindSystemTimeZoneById(zoneId);
+        }
+        catch (Exception e) when (e is TimeZoneNotFoundException or InvalidTimeZoneException)
+        {
+            logger.LogWarning(
+                "Office {OfficeId} has invalid time zone {TimeZone}; weekly booking count uses a UTC week",
+                officeId,
+                zoneId
+            );
+            return TimeZoneInfo.Utc;
+        }
     }
 
     [HttpGet("{id:int}/availability")]
